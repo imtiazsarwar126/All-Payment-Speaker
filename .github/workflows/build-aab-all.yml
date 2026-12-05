@@ -41,7 +41,7 @@ jobs:
         run: |
           mkdir -p extracted
 
-          unzip -q "PaymentVoiceAll 1.zip" -d extracted
+          unzip -q "PaymentVoiceAll_With_Registration_Source.zip" -d extracted
 
           PROJECT_FILE=$(find extracted -type f \
             \( -name settings.gradle.kts -o -name settings.gradle \) \
