@@ -22,73 +22,58 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
 
       - name: Install Android SDK 36
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+          sdkmanager --install "platforms;android-36"
+          sdkmanager --install "build-tools;36.0.0"
+          yes | sdkmanager --licenses
 
-      - name: Setup Gradle 8.11.1
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Extract Android project
+      - name: Locate Android project
+        id: project
+        shell: bash
         run: |
-          mkdir -p extracted
+          PROJECT_DIR="$(find . -name settings.gradle -not -path '*/.gradle/*' -printf '%h\n' | head -n 1)"
 
-          unzip -q "PaymentVoiceAll_With_Registration_Source.zip" -d extracted
-
-          PROJECT_FILE=$(find extracted -type f \
-            \( -name settings.gradle.kts -o -name settings.gradle \) \
-            -print -quit)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Gradle settings file not found!"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: settings.gradle not found"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found at: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Android project found: $PROJECT_DIR"
 
-      - name: Generate Gradle Wrapper
-        run: |
-          cd "$PROJECT_DIR"
-          gradle wrapper --gradle-version 8.11.1 --distribution-type bin
-
-      - name: Build AAB (for Play) and test APK
+      - name: Prepare optional release signing
+        shell: bash
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
-          if [ -f "$GITHUB_WORKSPACE/upload-keystore.jks" ]; then
-            export KEYSTORE_FILE="$GITHUB_WORKSPACE/upload-keystore.jks"
-            echo "Signing the AAB with your upload keystore"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${{ secrets.SIGNING_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${{ secrets.SIGNING_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.SIGNING_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "Release signing configured."
           else
-            echo "WARNING: upload-keystore.jks not found - AAB will be UNSIGNED and Play will reject it"
+            echo "No signing key configured. Building unsigned AAB."
           fi
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew --no-daemon bundleRelease assembleDebug
+
+      - name: Build Android App Bundle
+        run: |
+          gradle -p "${{ steps.project.outputs.dir }}" bundleRelease
 
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
           name: PaymentVoiceAll-AAB
-          path: extracted/**/build/outputs/bundle/release/*.aab
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
-          retention-days: 30
 
-      - name: Upload test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: PaymentVoiceAll-test-APK
-          path: extracted/**/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 30
+      - name: Build completed
+        run: echo "Payment Voice All AAB build completed."
