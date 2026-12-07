@@ -1,5 +1,6 @@
 
-name: Build Payment Voice All - Signed AAB
+
+name: Build Payment Voice All - Signed AAB and APK
 
 on:
   workflow_dispatch:
@@ -73,7 +74,7 @@ jobs:
           cd "$PROJECT_DIR"
           gradle wrapper --gradle-version 8.11.1 --distribution-type bin
 
-      - name: Build signed AAB and test APK
+      - name: Build signed AAB, release APK and test APK
         env:
           KEYSTORE_FILE: ${{ github.workspace }}/upload-keystore.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -82,13 +83,21 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew --no-daemon bundleRelease assembleDebug
+          ./gradlew --no-daemon bundleRelease assembleRelease assembleDebug
 
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
           name: PaymentVoiceAll-Signed-AAB
           path: extracted/**/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PaymentVoiceAll-Signed-Release-APK
+          path: extracted/**/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
 
